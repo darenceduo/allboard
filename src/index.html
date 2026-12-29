@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>allboard</title>
+<link rel="icon" href="data:,">
+<style>
+/* A line map of the user's work: one line per project, a stop per step, a signal where it waits for them. */
+:root {
+  color-scheme: dark;
+  --panel: #0e1311; --station: #171d1b; --slot: #0a0e0c; --touch: #202826;
+  --ink: #e8eeeb; --ink-2: #b3bfba; --ink-3: #8d9a95;
+  --seam: #e8eeeb1a; --ring: 0 0 0 1px #ffffff12; --shade: #000a;
+  --amber: #f0b34a; --green: #4fc78c; --red: #f58a7c; --rail: #46534e;
+  --brass: #8fd3bb; --on-brass: #10201a;
+  --h0: #1f2724; --h1: #23594b; --h2: #348069; --h3: #4aab8c; --h4: #86dcc0;
+  --ease: cubic-bezier(.23, 1, .32, 1);
+}
+:root[data-theme=light] {
+  color-scheme: light;
+  --panel: #edf1ef; --station: #ffffff; --slot: #f4f7f5; --touch: #e6ecE9;
+  --ink: #14201b; --ink-2: #45534d; --ink-3: #5f6d67;
+  --seam: #14201b1f; --ring: 0 0 0 1px #14201b14; --shade: #14201b66;
+  --amber: #8a5a00; --green: #137a4b; --red: #b3372a; --rail: #a9b7b1;
+  --brass: #1d6b53; --on-brass: #ffffff;
+  --h0: #e9eeec; --h1: #7fbca5; --h2: #539b80; --h3: #2b7359; --h4: #154a39;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--panel); color: var(--ink); font: 400 15px/1.45 "Avenir Next", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+button, textarea, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, h3, p, ol, fieldset { margin: 0; }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.page { max-width: 1480px; margin: 0 auto; padding: 16px 24px 48px; }
+.bar { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.bar .quiet { margin-right: auto; margin-left: 8px; }
+h1 { font-size: 16px; font-weight: 600; }
+h2 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.small { font-size: 13px; font-weight: 600; color: var(--ink-2); letter-spacing: 0; }
+.quiet { color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
+.none { color: var(--ink-3); }
+.problem { margin-top: 12px; background: var(--station); box-shadow: var(--ring); border-radius: 8px; padding: 12px 16px; }
+.btn { min-height: 40px; padding: 8px 14px; border: 0; border-radius: 8px; background: var(--touch); font-weight: 600; font-size: 14px; white-space: nowrap; transition: transform .14s var(--ease); text-decoration: none; color: var(--ink); display: inline-flex; align-items: center; }
+.btn:active { transform: scale(.97); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.main { background: var(--brass); color: var(--on-brass); }
+.btn.plain { background: none; color: var(--ink-2); padding-inline: 10px; }
+
+/* What needs the user */
+.asks { margin-top: 12px; }
+.asks ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 8px; margin-top: 8px; }
+.ask { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 8px; width: 100%; height: 100%; min-height: 68px; text-align: left; align-content: center; border: 0; border-radius: 10px; background: var(--station); box-shadow: var(--ring); padding: 10px 14px; }
+.ask strong { font-weight: 600; font-size: 15px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ask .quiet { grid-column: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ask:hover, .line:hover { background: var(--touch); }
+.sign { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font: 700 12px/1 system-ui; color: var(--station); background: var(--ink-3); flex: none; }
+.sign.needs { background: var(--amber); } .sign.failed { background: var(--red); border-radius: 4px; } .sign.running { background: var(--green); }
+.sign.recent, .sign.silent, .sign.untracked, .sign.files { background: none; box-shadow: inset 0 0 0 2px var(--ink-3); color: var(--ink-3); }
+
+/* The map */
+.map { margin-top: 16px; background: var(--station); box-shadow: var(--ring); border-radius: 12px; overflow: hidden; }
+.line, .axis { display: grid; grid-template-columns: minmax(150px, 200px) minmax(0, 1fr) 280px 92px; gap: 0 28px; padding: 0 20px; align-items: center; }
+.axis { min-height: 36px; color: var(--ink-3); font-size: 12px; }
+.line { min-height: 100px; padding-block: 12px; border-top: 1px solid var(--seam); cursor: pointer; }
+.name { border: 0; background: none; padding: 0; text-align: left; font-size: 18px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
+.state { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+.track { display: flex; align-items: center; gap: 12px; min-height: 24px; }
+.stops { flex: 1; display: flex; align-items: center; min-width: 0; }
+.stops li { flex: 1; display: flex; align-items: center; min-width: 0; height: 24px; }
+.stops li:first-child { flex: none; }
+.stops li:not(:first-child)::before { content: ""; flex: 1; height: 3px; background: var(--rail); }
+.stops li.done:not(:first-child)::before, .stops li.current:not(:first-child)::before { background: var(--brass); }
+.stops i { width: 13px; height: 13px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 3px var(--rail); }
+.stops .done i { background: var(--brass); box-shadow: none; }
+.stops .current i { width: 19px; height: 19px; box-shadow: inset 0 0 0 4px var(--ink); }
+.live .stops .current i { box-shadow: inset 0 0 0 4px var(--green); animation: beat 1.8s ease-in-out infinite; }
+@keyframes beat { 50% { opacity: .45; } }
+.stops.bare { height: 3px; background: repeating-linear-gradient(90deg, var(--rail) 0 6px, transparent 6px 12px); }
+.track > .quiet { flex: none; min-width: 88px; text-align: right; }
+.words { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 0 20px; margin-top: 6px; font-size: 14px; }
+.words p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
+.words b { font-weight: 400; color: var(--ink-3); font-size: 13px; margin-right: 6px; }
+.words .yours { font-weight: 600; } .words p:only-child { grid-column: 1 / -1; }
+.stops .signal i { width: 19px; height: 19px; background: var(--amber); box-shadow: none; } .stops .signal.failed i { background: var(--red); border-radius: 4px; }
+.days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 2px; }
+.days i { height: 28px; border-radius: 3px; background: var(--h0); }
+.days .h1 { background: var(--h1); } .days .h2 { background: var(--h2); } .days .h3 { background: var(--h3); } .days .h4 { background: var(--h4); }
+.days i:hover { outline: 2px solid var(--ink-2); }
+.axis .days { text-align: center; } .axis .days b { color: var(--ink); font-weight: 600; }
+.soon { font-size: 14px; font-weight: 600; line-height: 1.3; } .soon span { display: block; font-weight: 400; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 10px; align-items: center; }
+.key span { display: inline-flex; align-items: center; gap: 5px; }
+.key i { width: 11px; height: 11px; border-radius: 50%; } .key .cell { border-radius: 2px; }
+#tip { position: fixed; z-index: 9; pointer-events: none; max-width: 320px; white-space: pre-line; background: var(--ink); color: var(--panel); border-radius: 6px; padding: 6px 10px; font-size: 13px; line-height: 1.35; }
+
+.row { display: block; width: 100%; text-align: left; border: 0; background: none; border-radius: 8px; padding: 8px 12px; min-height: 40px; }
+.row:hover { background: var(--touch); }
+.row p { color: var(--ink-2); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.row strong { font-weight: 600; }
+.meta { display: flex; justify-content: space-between; gap: 12px; }
+.meta time { flex: none; }
+details summary { cursor: pointer; padding: 10px 0; color: var(--ink-2); font-size: 14px; }
+.rest { margin-top: 12px; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px 56px; }
+.tabs { display: flex; gap: 4px; background: var(--slot); border-radius: 8px; padding: 4px; margin: 8px 0 12px; }
+.tabs button { flex: 1; min-height: 40px; border: 0; border-radius: 4px; background: none; color: var(--ink-2); font-size: 14px; }
+.tabs [aria-pressed=true] { background: var(--touch); color: var(--ink); font-weight: 600; }
+.day { margin-top: 16px; }
+.day .row { display: grid; grid-template-columns: 64px 1fr; gap: 0 8px; }
+.day .row span { grid-column: 2; }
+
+dialog { margin: 0 0 0 auto; width: min(680px, 100vw); height: 100dvh; max-height: none; max-width: none; border: 0; padding: 0; background: var(--station); color: var(--ink); }
+dialog::backdrop { background: var(--shade); }
+dialog[open] { display: flex; flex-direction: column; animation: slide .2s var(--ease); }
+@keyframes slide { from { transform: translateX(24px); opacity: 0; } }
+.head { padding: 16px 24px 12px; border-bottom: 1px solid var(--seam); }
+.top { display: flex; align-items: flex-start; gap: 8px; }
+.top h2 { font-size: 22px; line-height: 40px; margin-right: auto; }
+.goal { color: var(--ink-2); font-size: 14px; }
+.plan li { display: flex; gap: 10px; align-items: center; min-height: 28px; font-size: 14px; color: var(--ink-2); }
+.plan label { display: flex; gap: 10px; align-items: center; min-height: 40px; }
+.plan .current { color: var(--ink); font-weight: 600; }
+.plan .mark { width: 18px; text-align: center; flex: none; }
+.plan input, .check input { width: 18px; height: 18px; accent-color: var(--brass); flex: none; }
+.head details { max-height: 40vh; overflow-y: auto; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 40px; border: 0; border-radius: 8px; background: none; box-shadow: inset 0 0 0 1px var(--seam); padding: 6px 12px; font-size: 14px; }
+.chip span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip[aria-pressed=true] { background: var(--touch); font-weight: 600; box-shadow: none; }
+.sub { display: flex; align-items: center; gap: 8px; padding: 6px 24px; border-bottom: 1px solid var(--seam); }
+.sub .quiet { margin-right: auto; }
+.talk { flex: 1; overflow-y: auto; padding: 20px 24px; overscroll-behavior: contain; }
+.msg + .msg { margin-top: 24px; }
+.note { margin-top: 16px; font-size: 14px; }
+.msg h3 { font-size: 13px; color: var(--ink-3); }
+.msg p, .talk .free { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sum { display: grid; gap: 24px; }
+.sum h3 { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.sum li { padding: 8px 0; } .sum li + li { border-top: 1px solid var(--seam); }
+.sum li p { line-height: 1.4; } .sum .quiet { display: block; }
+.sum .needs li { background: var(--touch); border: 0; border-radius: 10px; padding: 12px 14px; margin-top: 6px; } .sum .needs li p { font-weight: 600; }
+.sum label { display: flex; gap: 12px; align-items: flex-start; } .sum label input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--brass); }
+.fills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.addrow { display: flex; gap: 8px; margin-top: 8px; }
+#bring { flex-direction: row; margin: 12px 0 4px; } #bring .btn { flex: none; } #b-result .chip { text-align: left; }
+.item { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; } .item .btn { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow: hidden; }
+.more { border: 0; background: none; padding: 6px 0; min-height: 32px; font-size: 14px; font-weight: 600; color: var(--brass); }
+/* A project opens over most of the screen, growing out of the row that was clicked. */
+#panel { width: min(1320px, 92vw); height: 88dvh; margin: auto; border-radius: 16px; overflow: hidden; background: var(--panel); box-shadow: var(--ring), 0 24px 80px #0008; --edge: 28px;
+  opacity: 0; transform: translateY(12px) scale(.94); transform-origin: 50% var(--from, 50%);
+  transition: transform .22s var(--ease), opacity .16s ease-out, display .22s allow-discrete, overlay .22s allow-discrete; }
+#panel[open] { opacity: 1; transform: none; transition-duration: .36s, .2s, .36s, .36s; }
+#panel::backdrop { background: #0000; transition: background .22s ease-out, display .22s allow-discrete, overlay .22s allow-discrete; }
+#panel[open]::backdrop { background: #0009; transition-duration: .36s; }
+:root[data-theme=light] #panel[open]::backdrop { background: #14201b59; }
+@starting-style { #panel[open] { opacity: 0; transform: translateY(12px) scale(.94); } #panel[open]::backdrop, :root[data-theme=light] #panel[open]::backdrop { background: #0000; } }
+#panel .head, #panel .sub, #panel .talk, #panel .compose { padding-inline: var(--edge); }
+#panel[open] { animation: none; } #panel h2 { font-size: 26px; } #panel .msg { max-width: 760px; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.three > section { background: var(--station); box-shadow: var(--ring); border-radius: 12px; padding: 20px; min-width: 0; }
+.three h3 { font-size: 19px; margin-bottom: 8px; } .three li p, .three label > span { font-size: 16px; } .three li { padding: 12px 0; overflow-wrap: anywhere; }
+.three .todo { display: block; } .three .todo > .btn, .three .todo > div { margin: 4px 0 0 20px; }
+.extras { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 24px 40px; padding: 8px 20px 0; }
+@media (max-width: 900px) { .three { grid-template-columns: minmax(0, 1fr); } .extras { padding-inline: 0; } }
+pre { background: var(--slot); border-radius: 8px; padding: 12px; overflow-x: auto; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
+.going { display: grid; gap: 4px; } .going-row { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; width: 100%; text-align: left; border: 0; background: none; padding: 8px; border-radius: 8px; min-height: 40px; } .going-row:hover { background: var(--touch); }
+.doing { display: grid; gap: 6px; } .doing li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+select { background: var(--slot); color: var(--ink); border: 1px solid var(--rail); border-radius: 8px; padding: 10px 12px; min-height: 44px; font: inherit; }
+.steps, .pasting { display: grid; gap: 20px; } .pasting { gap: 10px; justify-items: start; } .pasting > select, .pasting > input, .pasting > textarea { width: 100%; }
+@media (max-width: 760px) { .three > .needs { order: -2; } .three > :nth-child(3) { order: -1; } }
+#found { margin: 16px 0; } #e-find { margin-bottom: 8px; } .soon .quiet { display: block; }
+.compose { padding: 12px 24px 20px; border-top: 1px solid var(--seam); }
+textarea, input[type=text] { width: 100%; background: var(--slot); border: 1px solid var(--seam); border-radius: 8px; padding: 8px 12px; min-height: 40px; font-size: 15px; }
+textarea { display: block; min-height: 64px; resize: vertical; }
+.foot { display: flex; align-items: center; gap: 12px; margin-top: 8px; } .foot .quiet { flex: 1; }
+form { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.fields { flex: 1; overflow-y: auto; padding: 24px; display: grid; gap: 16px; align-content: start; }
+.fields label > span, legend { display: block; font-size: 14px; font-weight: 600; margin-bottom: 4px; padding: 0; }
+.fields .check > span { font-weight: 400; margin: 0; }
+fieldset { border: 0; padding: 0; min-width: 0; }
+.check { display: flex; align-items: center; gap: 12px; min-height: 40px; }
+.actions { display: flex; gap: 8px; align-items: center; padding: 16px 24px 24px; border-top: 1px solid var(--seam); }
+.actions .plain { margin-left: auto; }
+@media (max-width: 1000px) {
+  .axis { display: none; }
+  .line { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; }
+  .way, .line .days { grid-column: 1 / -1; } .soon { grid-area: 1 / 2; text-align: right; }
+  .cols { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) { .page { padding-inline: 12px; } .bar { flex-wrap: wrap; } .bar .quiet { order: 1; flex-basis: 100%; margin: 0; } h1 { margin-right: auto; } .words { grid-template-columns: minmax(0, 1fr); } #panel { --edge: 16px; width: calc(100vw - 16px); height: 92dvh; } #panel .top { flex-wrap: wrap; justify-content: flex-end; } #panel .top h2 { order: 1; flex-basis: 100%; } }
+@media (prefers-reduced-motion: reduce) { *, dialog[open], #panel::backdrop { animation: none !important; transition: none !important; } }
+</style>
+
+<div class="page">
+  <div class="bar"><h1>What I'm working on</h1><span class="quiet" id="fresh" role="status">Loading chats…</span><button class="btn plain" id="theme"></button><button class="btn plain" id="connect">Connect an AI</button><button class="btn plain" id="paste">Paste an update</button><button class="btn" id="add">Add by hand</button></div>
+  <form class="addrow" id="bring"><input type="text" id="b-said" maxlength="300" aria-label="Bring up a project" placeholder="Bring up a project, like “the bike shop website”"><button class="btn">Bring up</button></form>
+  <div id="b-result" role="status" hidden></div>
+  <p class="problem" id="problem" role="alert" hidden></p>
+  <p class="quiet" id="demo" hidden>These are made-up projects. Start allboard without --demo to see your own.</p>
+  <section id="now" aria-label="Being done now" data-place="now"></section>
+  <section class="asks" id="asks" aria-label="Needs you" data-place="asks"></section>
+  <section id="found" aria-label="Projects found on this computer" hidden></section>
+  <main id="map" aria-label="Projects" data-place="map"></main>
+  <details class="rest"><summary>Other chats and recent activity</summary>
+    <div class="cols"><div id="else"></div>
+      <div><h2 class="small">What you've been doing</h2><div class="tabs"><button id="today">Today</button><button id="week">This week</button></div><div id="days"></div></div></div>
+  </details>
+</div>
+<div id="tip" hidden></div>
+
+<dialog id="panel" aria-labelledby="p-title">
+  <div class="head" id="p-head"></div>
+  <div class="sub" id="p-sub"><span class="quiet" id="p-meta" role="status"></span><button class="btn plain" id="p-open"></button></div>
+  <div class="talk" id="p-talk" tabindex="0" role="log" aria-label="Recent conversation"></div>
+  <div id="p-compose"></div>
+</dialog>
+
+<dialog id="edit" aria-labelledby="e-title">
+  <div class="head"><h2 id="e-title"></h2></div>
+  <form id="e-form">
+    <div class="fields">
+      <label><span>Name</span><input type="text" id="e-name" required maxlength="80"></label>
+      <label><span>What you're trying to do</span><textarea id="e-goal" maxlength="300"></textarea></label>
+      <label><span>Status right now, in a few words</span><input type="text" id="e-status" maxlength="80" placeholder="For work this page can't see"></label>
+      <label><span>Folder to follow on this computer</span><input type="text" id="e-folder" maxlength="500" placeholder="~/code/my-project"></label>
+      <label><span>Milestones, one per line</span><textarea id="e-milestones" rows="4" placeholder="Leave empty to show the AI's own step list"></textarea></label>
+      <label><span>Note</span><textarea id="e-note" maxlength="500"></textarea></label>
+      <label><span>Link</span><input type="text" id="e-link" maxlength="500" placeholder="https://"></label>
+      <fieldset><legend>Chats in this project</legend><input type="text" id="e-find" aria-label="Find a chat by its title" placeholder="Find a chat by its title, imported ones too"><div id="e-chats"></div></fieldset>
+    </div>
+    <div class="actions"><button class="btn main">Save</button><button class="btn" type="button" id="e-close">Cancel</button><span class="quiet" id="e-error" role="alert"></span><button class="btn plain" type="button" id="e-remove">Remove project</button></div>
+  </form>
+</dialog>
+
+<dialog id="link" aria-labelledby="l-title">
+  <div class="head"><div class="top"><h2 id="l-title"></h2><button class="btn" id="l-close">Close</button></div><p class="goal" id="l-about"></p></div>
+  <div class="talk" id="l-body" tabindex="0"></div>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+// Chat text only ever goes in as text nodes, never as HTML.
+const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter((k) => k != null)); return n; };
+let data, wide = false, chat, project, editing, exchange;
+const drafts = new Map();
+
+const api = async (path, post) => {
+  const res = await fetch(path, post && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(post) });
+  const out = await res.json();
+  if (!res.ok) throw Object.assign(new Error(out.error), { changed: res.status === 409 });
+  return out;
+};
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function ago(t) {
+  const m = Math.round((data.now - t) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  if (m < 1440) return `${Math.round(m / 60)} hr ago`;
+  if (m < 10080) return `${Math.round(m / 1440)} d ago`;
+  return new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+const time = (t, text) => { const n = el('time', 'quiet', text); n.dateTime = new Date(t).toISOString(); return n; };
+const facts = (c) => [c.app, c.label].filter(Boolean).join(' · ');
+function button(c, cls, ...kids) {
+  const b = el('button', `row ${cls} ${c.status}`, ...kids);
+  b.dataset.id = c.id;
+  b.onclick = () => show(c);
+  return b;
+}
+const line = (c) => button(c, '', el('div', 'meta', el('strong', '', c.title), time(c.at, ago(c.at))), el('p', '', c.line), el('span', 'quiet', `${c.project.name} · ${facts(c)}`));
+const list = (items, draw) => el('ul', '', ...items.map((c) => el('li', '', draw(c))));
+const SIGNS = { needs: '!', failed: '×', running: '›', silent: '?' };
+const sign = (status) => { const n = el('span', `sign ${status}`, SIGNS[status] ?? ''); n.ariaHidden = 'true'; return n; };
+const tip = (node, text) => { node.dataset.tip = text; return node; };
+
+// One prompt box per chat, kept across refreshes so typing is never lost.
+const boxes = new Map();
+function composer(c) {
+  if (boxes.has(c.id)) { boxes.get(c.id).update(c); return boxes.get(c.id).node; }
+  const text = el('textarea'), note = el('span', 'quiet'), go = el('button', 'btn main');
+  text.ariaLabel = `Prompt for ${c.title}`; note.setAttribute('role', 'status');
+  const refresh = () => {
+    go.textContent = c.can.note ? 'Leave message' : c.can.url ? 'Copy and open chat' : 'Copy prompt';
+    text.placeholder = c.can.note ? `Leave a message for ${c.app}. It gets it the next time it reports in.` : `Write a prompt for ${c.title}`;
+    go.disabled = !text.value.trim();
+  };
+  text.oninput = refresh;
+  go.onclick = async () => {
+    try {
+      if (c.can.note) {
+        await api('/api/note', { id: c.id, text: text.value, about });
+        text.value = ''; about = ''; note.textContent = `Saved. ${c.app} gets it the next time it reports in.`;
+        if (chat?.id !== c.id) pickChat(c); else follow();
+      } else {
+        await navigator.clipboard.writeText(text.value);
+        note.textContent = c.can.command ? 'Copied. Paste it into the chat, or continue the chat with the command above.' : 'Copied. Paste it into the chat.';
+        if (c.can.url) open(c.can.url, '_blank', 'noreferrer');
+        else if (chat?.id !== c.id) pickChat(c);
+      }
+    } catch (e) { note.textContent = `That did not work. ${e.message}`; }
+    refresh();
+  };
+  let about = ''; // the question being answered
+  const fill = (words, question = '') => { about = question; text.value = text.value.trim() ? `${text.value.trim()}\n${words}` : words; refresh(); text.focus(); };
+  boxes.set(c.id, { node: el('div', 'compose', text, el('div', 'foot', note, go)), refresh, fill, update: (next) => { c = next; refresh(); } });
+  refresh();
+  return boxes.get(c.id).node;
+}
+
+const STATES = { needs: 'Needs you', failed: 'Blocked', running: 'Running now', silent: 'Went silent', recent: 'Quiet', untracked: 'No updates yet', files: 'Files tracked' };
+const dayName = (t, long) => new Date(t).toLocaleDateString([], long ? { weekday: 'long', month: 'short', day: 'numeric' } : { weekday: 'narrow' });
+const level = (h) => h === 0 ? 'h0' : h < 3 ? 'h1' : h < 6 ? 'h2' : h < 9 ? 'h3' : 'h4';
+const hoursText = (d) => d.hours ? `Active in ${d.hours} different hour${d.hours > 1 ? 's' : ''}` : 'No activity';
+const MARKS = { done: '✓', current: '›', todo: '·' };
+const STEP = { done: 'Done', current: 'Current step', todo: 'To do' };
+const tally = (s) => `${s.stops.filter((p) => p.status === 'done').length} of ${s.stops.length} ${s.source === 'milestones' ? 'milestones' : 'steps'}`;
+
+function projectLine(s) {
+  const name = el('button', 'name', s.name), words = el('div', 'words');
+  name.dataset.id = s.id;
+  const stops = el('ol', `stops${s.stops.length ? '' : ' bare'}`, ...s.stops.map((p) => tip(el('li', p.status, el('i')), `${STEP[p.status]}: ${p.text}`)), s.asks && s.stops.length && !s.from ? tip(el('li', `signal ${s.state}`, el('i')), `${STATES[s.state]}: ${s.next}`) : null);
+  stops.ariaLabel = s.stops.length ? tally(s) : 'No step list';
+  const say = (label, text, cls) => el('p', cls, el('b', '', label), text);
+  if (s.now) words.append(tip(say(s.live ? 'Now' : s.said ? 'You said' : 'Last', s.now + (s.said && s.statusAt ? ` (${ago(s.statusAt)})` : '')), s.now));
+  if (s.next) words.append(tip(say({ needs: 'Asks you', failed: 'Problem' }[s.state] ?? 'Next', s.next, s.asks ? 'yours' : ''), s.next));
+  if (!s.now && !s.next) words.append(el('p', 'none', s.state === 'untracked' ? 'Add a status or milestones' : 'Nothing planned'));
+  const count = el('span', 'quiet', s.stops.length ? tally(s) : 'No step list');
+  if (s.stops.length) tip(count, [...s.stops.map((p) => `${MARKS[p.status]} ${p.text}`), s.from && `From ${s.from}`].filter(Boolean).join('\n'));
+  const days = el('div', 'days', ...s.days.map((d) => tip(el('i', level(d.hours)), `${dayName(d.day, true)}. ${hoursText(d)}`)));
+  days.setAttribute('role', 'img'); days.ariaLabel = `Active on ${s.days.filter((d) => d.hours).length} of the last ${s.days.length} days`;
+  const node = el('article', `line${s.state === 'running' ? ' live' : ''}`, el('div', '', name, el('div', 'state', sign(s.state), s.state === 'untracked' && (s.status || s.source) ? 'Updated by you' : s.state === 'files' ? `Files changed ${ago(s.changed[0].at)}` : s.state === 'silent' ? `Went silent ${ago(s.rows[0].at)}` : `${STATES[s.state]}${s.rows[0]?.active && s.asks ? ', and working' : ''}`)), el('div', 'way', el('div', 'track', stops, count), words), days, el('div', 'soon', ...(s.apps.length ? s.apps : [s.update.at ? 'Pasted' : '']).map((a) => el('span', 'quiet', a))));
+  node.onclick = () => showProject(s);
+  return node;
+}
+
+const sectionOf = (c) => data.sections.find((s) => s.id === c.section || s.rows.some((r) => r.key === c.key));
+function drawNow() {
+  const live = data.running;
+  $('now').replaceChildren(el('div', 'bar', el('h2', '', live.length ? `Being done now (${live.length})` : 'Nothing is running right now')), ...(live.length ? [el('ul', 'going', ...live.slice(0, 6).map((c) => {
+    const s = sectionOf(c), b = button(c, '', sign('running'), el('strong', '', s?.name ?? c.title), el('span', 'quiet', `${c.report?.working || (s?.now && s.rows[0]?.key === c.key) && s.now || 'Working on the latest message'} · ${c.app} · last update ${ago(c.at)}`));
+    b.className = 'going-row'; return el('li', '', b);
+  }))] : []));
+}
+function drawFound() {
+  $('found').hidden = !data.found.length;
+  $('found').replaceChildren(el('h2', '', data.sections.length ? 'Also on this computer' : 'Found on this computer'), el('p', 'quiet', 'Folders with recent AI chats. Pick the ones you want on your board.'),
+    el('div', 'fills', ...data.found.map((f) => { const b = tip(el('button', 'chip', el('span', '', `+ ${f.name}`), el('span', 'quiet', `${f.chats} ${f.chats === 1 ? 'chat' : 'chats'}`)), `${f.apps.join(', ')}. Last used ${ago(f.at)}`); b.onclick = () => bring(f.key); return b; })));
+}
+
+let allAsks = false;
+function drawAsks() {
+  const items = [...data.attention].sort((a, b) => !!sectionOf(b) - !!sectionOf(a)), shown = allAsks ? items : items.slice(0, 8);
+  const more = el('button', 'btn plain', allAsks ? 'Show fewer' : `Show all ${items.length}`);
+  more.onclick = () => { allAsks = !allAsks; drawAsks(); };
+  const home = (c) => sectionOf(c)?.name ?? c.title;
+  const head = el('div', 'bar', el('h2', '', items.length ? `Needs you (${items.length})` : 'Nothing needs you right now'), items.length > 8 ? more : null);
+  $('asks').replaceChildren(head, list(shown, (c) => { const b = tip(button(c, '', sign(c.status), el('strong', '', c.brief), el('span', 'quiet', home(c))), `${c.line} (${c.title}, ${ago(c.at)})`); b.className = 'ask'; return b; }));
+}
+
+function draw() {
+  const active = document.activeElement, home = active?.closest?.('[data-place]')?.dataset.place, id = active?.dataset?.id;
+  $('tip').hidden = true;
+  $('demo').hidden = !data.demo;
+  drawNow(); drawAsks(); drawFound();
+  const first = data.sections[0]?.days ?? [];
+  const axis = el('div', 'axis', el('span', '', 'Project'), el('span', '', 'Progress'), el('div', 'days', ...first.map((d, i) => i === first.length - 1 ? el('b', '', dayName(d.day)) : el('span', '', dayName(d.day)))), el('span', '', 'AI tools'));
+  axis.ariaHidden = 'true';
+  const dot = (style, text) => { const i = el('i'); i.style.cssText = style; return el('span', '', i, text); };
+  const cells = el('span', '', 'Hours active:', ...[['h1', '1–2'], ['h2', '3–5'], ['h3', '6–8'], ['h4', '9+']].flatMap(([k, t]) => { const i = el('i', 'cell'); i.style.background = `var(--${k})`; return [i, t]; }));
+  $('map').replaceChildren(...(data.sections.length ? [el('div', 'map', axis, ...data.sections.map(projectLine)), el('div', 'key quiet', dot('background:var(--brass)', 'done'), dot('box-shadow:inset 0 0 0 3px var(--ink)', 'current'), dot('box-shadow:inset 0 0 0 3px var(--rail)', 'to do'), dot('background:var(--amber)', 'waiting for you'), cells, el('span', '', 'Steps cover the chat\'s latest request, unless you set milestones.'))] : [el('p', 'none', 'No projects yet. Bring one up by name, add one by hand, or connect an AI tool and it will add its own.')]));
+
+  const placed = new Set(data.sections.flatMap((s) => s.rows.map((c) => c.key)));
+  $('else').replaceChildren(el('h2', 'small', 'Chats not in a project'), list(data.rows.filter((c) => !placed.has(c.key)), line));
+  $('else').dataset.place = 'else';
+  const days = data.days.filter((d) => wide || d.today);
+  $('days').dataset.place = 'days';
+  $('days').replaceChildren(...(days.length ? days.map((d) => el('div', 'day',
+    wide ? el('h2', 'small', d.today ? 'Today' : dayName(d.day, true)) : null,
+    list(d.chats, (c) => button(c, '', time(c.at, clock(c.at)), el('strong', '', c.title), el('span', 'quiet', `${c.project.name} · ${c.app}`))))) : [el('p', 'none', 'No chats yet today.')]));
+  $('today').ariaPressed = String(!wide); $('week').ariaPressed = String(wide);
+
+  if ($('panel').open) { project = data.sections.find((s) => s.id === project?.id); drawHead(); drawSummary(); }
+  else if (id) document.querySelector(`[data-place="${home}"] [data-id="${id}"]`)?.focus({ preventScroll: true });
+}
+
+let busy = null;
+const load = () => busy ??= reload().finally(() => { busy = null; });
+const fresh = async () => { await busy; await load(); }; // after a save: a read already under way may be older
+async function reload() {
+  try {
+    data = await api('/api/board');
+    draw();
+    $('fresh').textContent = `Updated ${clock(data.now)}`;
+    $('problem').textContent = data.problems.join(' ');
+    $('problem').hidden = !data.problems.length;
+  } catch (e) {
+    $('problem').textContent = e instanceof TypeError ? 'The dashboard stopped. Start it again and this page will catch up.' : `Something went wrong: ${e.message}`;
+    $('problem').hidden = false;
+  }
+}
+
+// The side panel: a project with all its chats, or a single chat.
+const showProject = (s) => { project = s; pickChat(null); };
+function show(c) {
+  project = sectionOf(c);
+  pickChat(project && data.attention.concat(data.running).includes(c) ? null : c); // these cards open the project's summary
+}
+let clickedAt = innerHeight / 2;
+addEventListener('click', (e) => { clickedAt = e.detail ? e.clientY : e.target.getBoundingClientRect?.().top ?? innerHeight / 2; }, true); // e.detail is 0 for the keyboard
+function pickChat(c) { // null: the project's summary
+  chat = c; exchange = null; drawn = ''; opened = false;
+  const lead = project?.rows[0];
+  $('p-sub').hidden = !c;
+  if (c) { $('p-open').hidden = !c.can.url && !c.can.command; $('p-open').textContent = c.can.url ? `Open in ${c.app}` : 'Copy command to continue it'; }
+  $('p-compose').replaceChildren(...(c || lead ? [composer(c || lead)] : []));
+  headDrawn = summed = '';
+  $('p-talk').replaceChildren(); $('p-talk').scrollTop = 0;
+  drawHead();
+  if (!$('panel').open) {
+    $('panel').style.setProperty('--from', `${(clickedAt - innerHeight * .06) / (innerHeight * .88) * 100}%`);
+    $('panel').showModal();
+  }
+  if (c) { drawTalk(); follow(); }
+  else drawSummary();
+}
+
+const QUESTION = 'Sum up this chat for my dashboard. Use exactly these three headings, with up to 3 short bullets under each, in plain words:\nDone:\nNeeds me:\nNext:';
+// Applies one change to the newest copy, so an older open window can't undo later work.
+async function change(s, edit, again = true) {
+  const latest = data.sections.find((x) => x.id === s.id) ?? s;
+  try { const saved = await api('/api/project', { project: { ...latest, ...edit(latest) } }); await fresh(); return saved; }
+  catch (e) {
+    await fresh();
+    if (again && e.changed) return change(s, edit, false);
+    if ($('panel').open && !$('edit').open) { $('p-sub').hidden = false; $('p-meta').textContent = `Not saved. ${e.message}`; }
+    throw e;
+  }
+}
+let summed = '';
+function drawSummary() {
+  const s = project, box = $('p-talk');
+  if (!s || chat) return;
+  const key = JSON.stringify([s.id, s.rows.map((c) => [c.active, c.status, c.report?.working]), s.digest, s.todo, s.update, s.note, s.link, s.changed]);
+  // Never redrawn under the user's typing.
+  if (key === summed || [...box.querySelectorAll('input[type=text], textarea')].some((n) => n.value)) return;
+  summed = key;
+  const d = s.digest, small = (text) => el('span', 'quiet', text);
+  const fill = (c, words) => { if (c.id !== s.rows[0].id) pickChat(c); boxes.get(c.id).fill(words); };
+  const chip = (text, go, cls = 'btn') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = go; return b; };
+  const part = (title, status, cls, items, none) => el('section', cls, el('h3', '', status ? sign(status) : null, title), items.length ? el('ul', '', ...items) : el('p', 'none', none));
+
+  const done = d.done.map((x) => el('li', '', el('p', '', x.text), small(`${x.from} · ${ago(x.at)}`)));
+  for (const t of s.todo.filter((t) => t.done)) done.unshift(tick(t));
+  const filesOnly = !done.length && s.changed.length;
+  if (filesOnly) done.push(...s.changed.slice(0, 4).map((f) => el('li', '', el('p', '', `Changed ${f.name}`), small(ago(f.at)))));
+  const handled = (x) => chip('Handled', async () => { await api('/api/handled', { id: x.id ?? s.id, text: x.text }); await fresh(); });
+  const needs = d.needs.map((x) => {
+    const c = s.rows.find((r) => r.id === x.id);
+    return el('li', '', el('p', '', x.text), small(x.from), c ? el('div', 'fills', ...x.answers.map((a) => chip(a, () => fill(c, a))), c.can.note ? chip('Answer', () => { pickChat(c); boxes.get(c.id).fill(`About "${x.text}": `, x.text); }) : null, x.handle ? handled(x) : null, chip('See the chat', () => pickChat(c), 'btn plain')) : el('div', 'fills', handled(x)));
+  });
+  for (const x of d.answered) needs.push(el('li', '', el('p', '', x.text), small(`Answered. Waiting for ${x.from} to pick it up`)));
+  function tick(t) {
+    const input = el('input'); input.type = 'checkbox'; input.checked = t.done;
+    input.onchange = () => change(s, (p) => ({ todo: p.todo.map((x) => x.text === t.text ? { ...x, done: input.checked } : x) })).catch(() => {});
+    const drop = chip('Remove', () => change(s, (p) => ({ todo: p.todo.filter((x) => x.text !== t.text) })).catch(() => {}), 'btn plain'); drop.ariaLabel = `Remove ${t.text}`;
+    return el('li', 'todo', el('label', '', input, el('span', '', t.text, small('Added by you'))), t.done || !s.rows.length ? drop : el('div', '', chip('Use as prompt', () => fill(s.rows[0], t.text), 'btn plain'), drop));
+  }
+  const next = [...s.todo.filter((t) => !t.done).map(tick), ...d.next.map((x) => el('li', '', el('p', '', x.text), small(x.from)))];
+  const step = el('input'), add = el('form', 'addrow', step, el('button', 'btn', 'Add'));
+  step.type = 'text'; step.maxLength = 160; step.placeholder = step.ariaLabel = 'Add a next step';
+  add.style.flex = 'none'; add.style.flexDirection = 'row';
+  add.onsubmit = (e) => { e.preventDefault(); const text = step.value.trim(); if (text) { step.value = ''; change(s, (p) => ({ todo: [...p.todo, { text, done: false }] })).catch(() => { step.value = text; }); } };
+  const nextPart = part('Next steps', null, '', next, 'Nothing planned yet.');
+  nextPart.append(add);
+  if (s.rows.length) nextPart.append(el('div', 'fills', chip('Ask for ideas', () => fill(s.rows[0], 'Suggest up to 3 next steps for this project, one short line each. Don\'t start any of them yet.'), 'btn plain')));
+
+  const extra = [];
+  extra.push(bridge());
+  if (s.changed.length && !filesOnly) extra.push(part('Latest file changes', null, '', s.changed.slice(0, 4).map((f) => el('li', 'item', f.name, time(f.at, ago(f.at)))), ''));
+  if (s.note) extra.push(el('p', 'free quiet', s.note));
+  function bridge() {
+    const said = el('span', 'quiet'), answer = el('textarea'); said.setAttribute('role', 'status');
+    answer.placeholder = answer.ariaLabel = 'Paste its answer here';
+    const open = s.link && el('a', 'btn plain', 'Open link');
+    if (open) { open.href = s.link; open.target = '_blank'; open.rel = 'noreferrer'; }
+    const save = chip('Save update', async () => {
+      try { const text = answer.value; answer.value = ''; const r = await change(s, () => ({ update: { text, at: Date.now() } })).catch((e) => { answer.value = text; throw e; }); $('p-sub').hidden = false; $('p-open').hidden = true; $('p-meta').textContent = readBack(r.found); }
+      catch (e) { said.textContent = e.message; }
+    }, 'btn main');
+    const copy = chip('Copy the question to ask it', async () => { try { await navigator.clipboard.writeText(QUESTION); said.textContent = 'Copied. Paste it into the chat, then bring the answer back here.'; } catch { said.textContent = 'Could not copy. Allow clipboard access and try again.'; } });
+    return el('section', '', el('h3', '', 'Paste an update from any AI'), small(s.update.text ? `Last updated ${ago(s.update.at)}` : 'For chats this page can\'t read, like ChatGPT or Gemini on the web. It fills in the summary above.'),
+      el('div', 'fills', copy, open || null), el('div', 'note', answer), el('div', 'fills', save, s.update.text ? chip('Clear update', () => change(s, () => ({ update: { text: '', at: 0 } })).catch(() => {}), 'btn plain') : null), said);
+  }
+  const doing = s.rows.filter((c) => c.status === 'running' || c.active);
+  box.replaceChildren(el('div', 'sum', doing.length ? el('ul', 'doing', ...doing.map((c) => el('li', '', sign('running'), el('strong', '', c.report?.working || s.now), small(`${c.app} · last update ${ago(c.at)}`)))) : null,
+    el('div', 'three', part('What happened', null, '', done, 'No updates yet.'), part('What you need to do', d.needs.length ? 'needs' : null, 'needs', needs, 'Nothing right now.'), nextPart),
+    extra.length ? el('div', 'extras', ...extra) : null));
+}
+let headDrawn = '';
+function drawHead() {
+  if (chat) { const c = data.rows.find((r) => r.id === chat.id) ?? chat; $('p-meta').textContent = [facts(c), ago(c.at)].join(' · '); }
+  const s = project, key = JSON.stringify([s?.id, s?.name, s?.goal, s?.stops, s?.days, s?.rows.map((c) => [c.id, c.status, c.title]), chat?.id ?? chat]);
+  if (key === headDrawn) return; // leaves focus and the open step list alone between refreshes
+  headDrawn = key;
+  const wasOpen = $('p-head').querySelector('details')?.open;
+  const close = el('button', 'btn', 'Back to all projects'), title = el('h2', '', s?.name ?? chat.title);
+  title.id = 'p-title'; close.onclick = () => $('panel').close();
+  if (!s) return $('p-head').replaceChildren(el('div', 'top', title, close));
+  const edit = el('button', 'btn plain', 'Edit');
+  edit.onclick = () => { $('panel').close(); openEdit(s); };
+  const chips = [...(s.rows.length ? [null] : []), ...s.rows].map((c) => {
+    const b = el('button', 'chip', c ? sign(c.status) : null, el('span', '', !c ? 'Summary' : !c.can.note ? c.title : s.rows.filter((x) => x.app === c.app).length > 1 ? c.title : c.app));
+    if (c) tip(b, `${c.title}. ${facts(c)}`);
+    b.ariaPressed = String(c === chat || !!c?.id && c.id === chat?.id);
+    b.onclick = () => pickChat(c);
+    return b;
+  });
+  const plan = s.stops.map((p, i) => {
+    if (s.source !== 'milestones') return el('li', p.status, el('span', 'mark', MARKS[p.status]), p.text);
+    const box = el('input'); box.type = 'checkbox'; box.checked = p.status === 'done';
+    box.onchange = () => change(s, (now) => ({ milestones: now.milestones.map((m) => m.text === p.text ? { ...m, done: box.checked } : m) })).catch(() => {});
+    return el('li', p.status, el('label', '', box, p.text));
+  });
+  const active = s.days.filter((d) => d.hours).map((d) => `${dayName(d.day, true)}: ${d.hours} hr`).join(' · ');
+  const more = el('details', '', el('summary', '', `${s.stops.length ? tally(s) : 'No step list'}${s.from ? `, from ${s.from}` : ''} · active ${s.days.filter((d) => d.hours).length} of ${s.days.length} days`), el('ol', 'plan', ...plan), active ? el('p', 'quiet note', `Hours with activity. ${active}`) : null);
+  more.open = wasOpen ?? s.source === 'milestones';
+  const nav = el('div', 'chips', ...chips); nav.setAttribute('role', 'group'); nav.ariaLabel = 'Chats in this project';
+  $('p-head').replaceChildren(el('div', 'top', title, edit, close), s.goal ? el('p', 'goal', s.goal) : '', more, chips.length > 1 ? nav : '');
+}
+
+let drawn = '', opened = false;
+const expanded = new Set(); // long replies the user opened
+function drawTalk() {
+  if (!chat?.id) return;
+  const { messages = [], error } = exchange ?? {};
+  const now = data.rows.find((c) => c.id === chat.id) ?? chat;
+  const working = now.label === 'Running';
+  const last = !exchange ? 'Reading the conversation…' : error ? `Could not read this chat. ${error}` : working ? `${chat.app} is working on it…` : !messages.length ? 'No messages to show yet.' : null;
+  const key = JSON.stringify([chat.id, messages, last]);
+  if (key === drawn) return;
+  drawn = key;
+  const box = $('p-talk'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  const msg = (who, text) => {
+    const long = text.length > 500 && !expanded.has(text), p = el('p', long ? 'clamp' : '', text), more = el('button', 'more', 'Show all');
+    more.onclick = () => { expanded.add(text); p.className = ''; more.remove(); };
+    return el('div', 'msg', el('h3', '', who), p, long ? more : null);
+  };
+  box.replaceChildren(...messages.map((m) => msg(m.waiting ? 'You (waiting to be picked up)' : m.who, m.text)), ...(last ? [el('p', 'none note', last)] : []));
+  if (atEnd && (working || chat.can.note)) box.scrollTop = box.scrollHeight;
+  else if (exchange && !opened) box.children[messages.findLastIndex((m) => m.who !== chat.app)]?.scrollIntoView(); // start at the latest prompt; older ones are above
+  opened = !!exchange;
+}
+
+// Keeps the open conversation current until it is closed.
+let following = 0;
+async function follow() {
+  const turn = ++following, c = chat;
+  while (turn === following && chat === c && $('panel').open) {
+    const [next] = await Promise.all([api(`/api/read?id=${encodeURIComponent(c.id)}`).catch((e) => ({ error: e.message })), load()]);
+    if (turn !== following || chat !== c) return;
+    exchange = next;
+    drawTalk();
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+
+function openEdit(s) {
+  editing = s ?? { id: crypto.randomUUID(), chats: [] };
+  $('e-title').textContent = s ? `Edit ${s.name}` : 'Add a project';
+  for (const f of ['name', 'goal', 'status', 'folder', 'note', 'link']) $(`e-${f}`).value = editing[f] ?? '';
+  $('e-milestones').value = (editing.milestones ?? []).map((m) => m.text).join('\n');
+  $('e-error').textContent = ''; $('e-remove').hidden = !s;
+  const chosen = (c) => editing.chats.includes(c.key);
+  const option = (c, checked) => {
+    const box = el('input'); box.type = 'checkbox'; box.value = c.key; box.checked = checked;
+    return el('label', 'check', box, el('span', '', c.title, ' ', el('span', 'quiet', `${c.project.name} · ${c.app} · ${ago(c.at)}`)));
+  };
+  $('e-chats').replaceChildren(...data.rows.filter((c) => !c.board).sort((a, b) => chosen(b) - chosen(a)).map((c) => option(c, chosen(c))));
+  $('e-find').value = '';
+  let turn = 0;
+  $('e-find').oninput = async () => {
+    const q = $('e-find').value.trim().toLowerCase(), mine = ++turn;
+    if (q.length > 1) {
+      const { rows } = await api(`/api/find?q=${encodeURIComponent(q)}`);
+      if (mine !== turn) return;
+      const shown = new Set([...$('e-chats').querySelectorAll('input')].map((b) => b.value));
+      $('e-chats').prepend(...rows.filter((c) => !c.board && !shown.has(c.key)).map((c) => option(c, false)));
+    }
+    for (const l of $('e-chats').children) l.hidden = !!q && !l.querySelector('input').checked && !q.split(/\s+/).every((w) => l.textContent.toLowerCase().includes(w));
+  };
+  $('edit').showModal();
+}
+async function remove(id) { await api('/api/remove', { id }); $('edit').close(); $('panel').close(); await fresh(); }
+$('e-form').onsubmit = (e) => {
+  e.preventDefault();
+  const boxesShown = [...$('e-chats').querySelectorAll('input')];
+  // Chats that have dropped off the list for now stay in the section.
+  const hiddenKeys = editing.chats.filter((k) => !boxesShown.some((b) => b.value === k));
+  const next = { ...editing, chats: [...boxesShown.filter((b) => b.checked).map((b) => b.value), ...hiddenKeys] };
+  next.milestones = $('e-milestones').value.split('\n').map((t) => t.trim()).filter(Boolean).map((text) => ({ text, done: !!editing.milestones?.find((m) => m.text === text)?.done }));
+  for (const f of ['name', 'goal', 'status', 'folder', 'note', 'link']) next[f] = $(`e-${f}`).value;
+  // Only what the user changed here is sent.
+  const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(editing[k] ?? '')));
+  change(editing, () => changed).then(() => $('edit').close(), (e) => { $('e-error').textContent = e.message; });
+};
+$('e-remove').onclick = () => { if (confirm(`Remove ${editing.name} from this page? Your chats are not touched, but reports sent here about it are deleted.`)) remove(editing.id); };
+$('e-close').onclick = () => $('edit').close();
+async function bring(said) {
+  const box = $('b-result'), show = (...nodes) => { box.hidden = false; box.replaceChildren(...nodes); };
+  show(el('span', 'quiet', 'Looking through your chats…'));
+  try {
+    const r = await api('/api/add', { said });
+    if (r.choices) {
+      const none = el('button', 'btn plain', 'Add by hand'); none.type = 'button'; none.onclick = () => openEdit();
+      return show(el('p', 'quiet', r.choices.length ? 'Which one did you mean?' : 'No chat has a name like that. Try other words from its title.'),
+        el('div', 'fills', ...r.choices.map((c) => { const b = el('button', 'chip', el('span', '', `${c.title} · ${c.app}, ${ago(c.at)}`)); b.type = 'button'; b.onclick = () => bring(c.key); return b; }), none));
+    }
+    $('b-said').value = '';
+    data = await api('/api/board'); draw();
+    const undo = el('button', 'btn plain', 'Undo'); undo.type = 'button';
+    undo.onclick = async () => { await remove(r.id); box.hidden = true; };
+    show(el('span', 'quiet', r.added ? `Added ${r.name} with ${r.chats.length} ${r.chats.length === 1 ? 'chat' : 'chats'}.` : `${r.name} is already here.`), ...(r.added ? [undo] : []));
+    showProject(data.sections.find((s) => s.id === r.id));
+  } catch (e) { show(el('span', 'quiet', `Could not add it. ${e.message}`)); }
+}
+$('bring').onsubmit = (e) => { e.preventDefault(); const said = $('b-said').value.trim(); if (said && data) bring(said); };
+$('add').onclick = () => data && openEdit();
+$('panel').onclick = (e) => { if (e.target === $('panel')) $('panel').close(); };
+$('p-open').onclick = async () => {
+  if (chat.can.url) return open(chat.can.url, '_blank', 'noreferrer');
+  try { await navigator.clipboard.writeText(chat.can.command); $('p-meta').textContent = `Copied: ${chat.can.command}`; }
+  catch { $('p-meta').textContent = `Run this in the project's folder: ${chat.can.command}`; }
+};
+const copier = (text, label = 'Copy') => { const b = el('button', 'btn', label); b.type = 'button'; b.onclick = async () => { try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch { b.textContent = 'Select and copy it'; } }; return b; };
+function openLink(title, about, ...body) {
+  $('l-title').textContent = title; $('l-about').textContent = about;
+  $('l-body').replaceChildren(el('div', 'sum', ...body)); $('l-body').scrollTop = 0;
+  if (!$('link').open) $('link').showModal();
+}
+let listening = 0;
+$('connect').onclick = async () => {
+  const { connections, rule } = await api('/api/connect'), steps = el('div', 'steps');
+  const chips = connections.map((c) => { const b = el('button', 'chip', c.name); b.type = 'button'; b.onclick = () => pick(c, b); return b; });
+  const web = el('button', 'chip', 'ChatGPT or another website'); web.type = 'button'; web.onclick = () => $('paste').click();
+  openLink('Connect an AI', 'Which one do you use?', el('div', 'fills', ...chips, web), steps);
+  function pick(c, b) {
+    for (const x of chips) x.ariaPressed = String(x === b);
+    const block = (title, where, text) => el('section', '', el('h3', '', title), el('span', 'quiet', where), el('pre', '', text), copier(text));
+    const heard = el('p', '', 'Now ask it to do something. Waiting for its first report…'); heard.setAttribute('role', 'status');
+    steps.replaceChildren(block(c.rules ? '1. Add allboard to it' : 'Run this when something happens', c.where, c.text), c.rules ? block('2. Tell it to report', `Add this to ${c.rules}`, rule) : '', el('section', '', el('h3', '', c.rules ? '3. Check that it works' : 'Check that it works'), heard));
+    const since = data.now, turn = ++listening;
+    (async () => {
+      while (turn === listening && $('link').open) {
+        await new Promise((r) => setTimeout(r, 3000)); await load();
+        const first = data.rows.find((r) => r.board && r.at > since);
+        if (first) { heard.replaceChildren(sign('running'), ` It works. ${first.app} reported on ${first.project.name}.`); return; }
+      }
+    })();
+  }
+};
+const readBack = (f) => `Saved: ${f.done.length} done, ${f.needs.length} for you, ${f.next.length} next.${Object.values(f).some((x) => !x.length) ? ' If something is missing, check that the answer has the headings Done, Needs me and Next.' : ''}`;
+$('paste').onclick = () => {
+  if (!data) return;
+  const pick = el('select'), name = el('input'), answer = el('textarea'), said = el('p', 'quiet'), go = el('button', 'btn main', 'Save update');
+  pick.append(...data.sections.map((s) => new Option(s.name, s.id)), new Option('A new project', ''));
+  pick.ariaLabel = 'Project'; name.type = 'text'; name.maxLength = 80; name.placeholder = name.ariaLabel = 'Name of the new project';
+  answer.placeholder = answer.ariaLabel = 'Paste its answer here'; answer.rows = 8; said.setAttribute('role', 'status'); go.type = 'button';
+  pick.onchange = () => { name.hidden = !!pick.value; }; pick.onchange();
+  go.onclick = async () => {
+    const s = data.sections.find((x) => x.id === pick.value) ?? { id: crypto.randomUUID(), name: name.value };
+    if (!answer.value.trim()) { said.textContent = 'Paste the answer first.'; return; }
+    try { const r = await change(s, () => ({ update: { text: answer.value, at: Date.now() } })); answer.value = ''; said.textContent = readBack(r.found); if (!pick.value) { pick.prepend(new Option(s.name, s.id, true, true)); pick.onchange(); } }
+    catch (e) { said.textContent = `Not saved. ${e.message}`; }
+  };
+  openLink('Paste an update', 'For ChatGPT, Gemini, Claude or any AI this page can\'t read.', el('section', '', el('h3', '', '1. Ask your AI'), el('pre', '', QUESTION), copier(QUESTION, 'Copy the question')), el('section', 'pasting', el('h3', '', '2. Bring the answer back'), pick, name, answer, go, said));
+};
+$('l-close').onclick = () => $('link').close();
+$('link').onclick = (e) => { if (e.target === $('link')) $('link').close(); };
+$('today').onclick = () => { wide = false; if (data) draw(); };
+$('week').onclick = () => { wide = true; if (data) draw(); };
+
+const paint = (light) => { document.documentElement.dataset.theme = light ? 'light' : 'dark'; $('theme').textContent = light ? 'Dark' : 'Light'; };
+paint(localStorage.theme === 'light'); // dark unless the user picked light
+$('theme').onclick = () => { localStorage.theme = localStorage.theme === 'light' ? 'dark' : 'light'; paint(localStorage.theme === 'light'); };
+document.addEventListener('pointerover', (e) => {
+  const n = e.target.closest?.('[data-tip]'), t = $('tip');
+  t.hidden = !n || $('panel').open; if (t.hidden) return;
+  t.textContent = n.dataset.tip;
+  const at = n.getBoundingClientRect(), box = t.getBoundingClientRect();
+  t.style.left = `${Math.max(8, Math.min(innerWidth - box.width - 8, at.left + at.width / 2 - box.width / 2))}px`;
+  t.style.top = `${at.top - box.height - 6 > 0 ? at.top - box.height - 6 : at.bottom + 6}px`;
+});
+
+load();
+setInterval(() => { if (!document.hidden) load(); }, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+</script>
+</html>

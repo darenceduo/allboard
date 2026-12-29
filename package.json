@@ -1,0 +1,13 @@
+{
+  "name": "allboard",
+  "version": "0.1.0",
+  "description": "One local dashboard for every project you work on with AI, whichever AI you use.",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "allboard": "bin/allboard.mjs" },
+  "files": ["bin", "src", "docs"],
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node bin/allboard.mjs", "demo": "node bin/allboard.mjs --demo", "test": "node --test" },
+  "keywords": ["ai", "dashboard", "mcp", "agents", "claude-code", "codex", "cursor", "gemini", "chatgpt", "local-first"],
+  "repository": { "type": "git", "url": "git+https://github.com/darenceduo/allboard.git" }
+}
