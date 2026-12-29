@@ -119,6 +119,15 @@ test('what the first testers ran into', () => {
   assert.deepEqual(unhide({ note: 'password: [hidden] ok' }, { note: 'password: hunter2hunter2 ok' }), { note: 'password: hunter2hunter2 ok' });
 });
 
+test('a task that repeats keeps joining its project', () => {
+  const row = (key, title) => ({ key, title, at: now, status: 'recent' });
+  const rows = [row('new', 'Nightly build'), row('b', 'Nightly build'), row('a', 'Nightly build'), row('c', 'Plan'), row('d', 'Plan')];
+  const [s] = fillSections([cleanSection({ id: 'x', name: 'X', chats: ['a', 'b', 'c'] })], rows);
+  assert.deepEqual(s.rows.map((c) => c.key).sort(), ['a', 'b', 'c', 'new'], 'one shared title is not enough');
+  const old = { ...row('old', 'Old'), status: 'silent', at: now - 200 * HOUR };
+  assert.equal(fillSections([cleanSection({ id: 'x', name: 'X', chats: ['old', 'c'] })], [old, row('c', 'Plan')])[0].rows[0].key, 'c', 'a stopped chat does not lead newer work');
+});
+
 test('small helpers', () => {
   assert.equal(projectOf('C:\\code\\shop\\').name, 'shop');
   assert.equal(projectOf('/tmp/x').key, 'one-off');

@@ -223,14 +223,18 @@ export function findProject(said, rows, sections) {
 }
 
 export const urgency = { needs: 0, failed: 1, running: 2, silent: 3, recent: 4 };
+const rank = (c) => c.status === 'silent' ? urgency.recent : urgency[c.status]; // an old stopped chat must not lead a project that has moved on
 // Tools spell one project differently. Taking "Trail Map" over "trail-map" every time stops the title from flipping.
 const nicest = (names) => [...names].sort((a, b) => /[A-Z ]/.test(b) - /[A-Z ]/.test(a) || (a < b ? -1 : 1))[0];
 // Puts each chat under its project. A report about a project nobody has added yet makes one.
 export function fillSections(sections, rows) {
-  const has = (s, c) => s.chats.includes(c.key) || (c.board && (s.boards.includes(c.board) || slug(s.name) === c.board));
+  // A task that runs again and again makes a new chat each time. Two of them in a project bring in the later ones.
+  const repeats = new Map(sections.map((s) => { const titles = rows.filter((c) => s.chats.includes(c.key)).map((c) => c.title); return [s, new Set(titles.filter((t, i) => titles.indexOf(t) !== i))]; }));
+  const taken = new Set(sections.flatMap((s) => s.chats));
+  const has = (s, c) => s.chats.includes(c.key) || (!c.board && !taken.has(c.key) && repeats.get(s)?.has(c.title)) || (c.board && (s.boards.includes(c.board) || slug(s.name) === c.board));
   const orphans = Map.groupBy(rows.filter((c) => c.board && !sections.some((s) => has(s, c))), (c) => c.board);
   const reported = [...orphans].map(([board, list]) => ({ ...cleanSection({ id: `board:${board}`, name: nicest(list.map((c) => c.project.name)) }), boards: [board] }));
-  return [...sections, ...reported].map((s) => ({ ...s, rows: rows.filter((c) => has(s, c)).sort((a, b) => urgency[a.status] - urgency[b.status] || newest(a, b)) }));
+  return [...sections, ...reported].map((s) => ({ ...s, rows: rows.filter((c) => has(s, c)).sort((a, b) => rank(a) - rank(b) || newest(a, b)) }));
 }
 
 // Short enough for one card. It never cuts at a colon or comma, because the choice usually comes after it.
